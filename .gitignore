@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Freqtrade 运行时生成物（可用命令重新生成）
+user_data/data/
+user_data/backtest_results/
+user_data/hyperopt_results/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# IDE / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

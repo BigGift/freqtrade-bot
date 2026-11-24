@@ -1,0 +1,1 @@
+freqtrade[hyperopt]==2026.10

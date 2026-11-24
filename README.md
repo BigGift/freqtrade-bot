@@ -1,0 +1,267 @@
+# freqtrade-bot
+
+一个基于 [freqtrade](https://www.freqtrade.io/) 的**最小可运行**自动化交易学习项目。
+
+目标：用最少的步骤，让你跑通「下载数据 → 回测策略 → 模拟盘（dry-run）」的完整流程，并且能自己动手写策略。
+
+- 交易品种：币安现货 `BTC/USDT`
+- 时间周期：5 分钟 K 线（5m）
+- 当前为**学习/模拟**用途，不接真钱
+
+---
+
+## 目录结构
+
+```
+freqtrade-bot/
+├── config.json                      # 主配置（交易对、资金、网络等）
+├── README.md                        # 本文件
+├── user_data/
+│   ├── strategies/
+│   │   ├── SimpleStrategy.py        # 示例策略：双均线金叉/死叉
+│   │   ├── SmaOptimizedStrategy.py  # 参数化策略：可用 hyperopt 自动调参
+│   │   └── SmaOptimizedStrategy.json # hyperopt 找到的最优参数（回测自动加载）
+│   ├── data/
+│   │   └── binance/                 # 下载的历史 K 线数据（回测用）
+│   ├── backtest_results/            # 回测报告输出
+│   └── hyperopt_results/            # hyperopt 自动调参结果
+└── .venv/                           # Python 虚拟环境（已装好 freqtrade）
+```
+
+---
+
+## 环境说明
+
+本项目**不使用 Docker**，直接用 Python 虚拟环境安装：
+
+| 组件 | 版本 |
+|---|---|
+| Python | 3.12.10 |
+| freqtrade | 2026.10 |
+| TA-Lib | 0.8.3.post1 |
+| ccxt | 4.5.94 |
+| hyperopt 依赖 | optuna 5.1.0 / scikit-learn 1.9.1 |
+
+所有依赖已安装到 `.venv`，无需重新安装。以后若重装，命令为：
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install freqtrade
+.\.venv\Scripts\python.exe -m pip install "freqtrade[hyperopt]"   # 自动调参需要
+```
+
+---
+
+## 快速开始
+
+所有命令都要在**项目根目录**（`D:\VsWorkSpace\freqtrade-bot`）下执行：
+
+```powershell
+cd D:\VsWorkSpace\freqtrade-bot
+```
+
+### 第 1 步：下载历史数据
+
+```powershell
+# 方式 A：按天数（例如最近 365 天）
+.\.venv\Scripts\freqtrade.exe download-data --config config.json --timeframe 5m --days 365
+
+# 方式 B：按日期区间
+.\.venv\Scripts\freqtrade.exe download-data --config config.json --timeframe 5m --timerange 20251101-
+```
+
+- `--timeframe 5m`：下载 5 分钟 K 线
+- `--days 365`：最近 365 天；`--timerange 20251101-`：从指定日期到今天
+- **第一次下载前先加 `--prepend`**：如果本地已有较新的数据、想往前补更早的历史，必须加 `--prepend`，否则只会下载"现在往前"这一段
+- 数据会存到 `user_data\data\binance\`
+
+### 第 2 步：回测
+
+```powershell
+.\.venv\Scripts\freqtrade.exe backtesting --config config.json --strategy SimpleStrategy
+```
+
+回测结束后会打印完整的绩效表（交易次数、胜率、最大回撤等），并把报告保存到 `user_data\backtest_results\`。
+
+### 第 3 步：模拟盘（dry-run）
+
+```powershell
+.\.venv\Scripts\freqtrade.exe trade --config config.json --dry-run --strategy SimpleStrategy
+```
+
+- `--dry-run`：用**真实行情、模拟成交**，不花一分钱，也不发真实订单
+- 看到 `state='RUNNING'` 和 `Bot heartbeat` 就说明在跑了
+- 按 `Ctrl + C` 停止
+
+---
+
+## 策略是怎么写的（学习重点）
+
+打开 `user_data\strategies\SimpleStrategy.py`，一个 freqtrade 策略就是一个 Python 类，核心只有 **3 个方法**：
+
+```python
+class SimpleStrategy(IStrategy):
+    INTERFACE_VERSION = 3
+
+    # 止盈：分批
+    minimal_roi = {"60": 0.01, "30": 0.02, "0": 0.04}
+    # 止损：亏损 10% 离场
+    stoploss = -0.10
+    # 用 5 分钟 K 线
+    timeframe = "5m"
+
+    def populate_indicators(self, dataframe, metadata):
+        # 1. 计算指标（这里算 SMA10 和 SMA30）
+        dataframe["sma10"] = ta.SMA(dataframe, timeperiod=10)
+        dataframe["sma30"] = ta.SMA(dataframe, timeperiod=30)
+        return dataframe
+
+    def populate_entry_trend(self, dataframe, metadata):
+        # 2. 买入信号：金叉（短均线上穿长均线）
+        dataframe.loc[
+            crossed_above(dataframe["sma10"], dataframe["sma30"]),
+            "enter_long",
+        ] = 1
+        return dataframe
+
+    def populate_exit_trend(self, dataframe, metadata):
+        # 3. 卖出信号：死叉（短均线下穿长均线）
+        dataframe.loc[
+            crossed_below(dataframe["sma10"], dataframe["sma30"]),
+            "exit_long",
+        ] = 1
+        return dataframe
+```
+
+**自己写策略的步骤：**
+
+1. 复制 `SimpleStrategy.py`，改个文件名和类名（例如 `MyStrategy.py` / `class MyStrategy`）
+2. 改 `populate_indicators`：换指标（比如用 EMA、RSI、MACD）
+3. 改 `populate_entry_trend` / `populate_exit_trend`：换成你自己的买卖条件
+4. 用 `--strategy MyStrategy` 跑回测对比
+
+常用指标都在 `talib.abstract` 里（`ta.SMA`、`ta.EMA`、`ta.RSI`、`ta.MACD`…），交叉判断用 `crossed_above` / `crossed_below`。
+
+---
+
+## 自动调参（hyperopt）
+
+光靠手改参数效率太低，freqtrade 提供 `hyperopt` 自动搜索最优参数。项目里已经准备好了一个参数化策略 `SmaOptimizedStrategy.py`。
+
+它的关键点：均线周期不再是写死的数字，而是 `IntParameter`（参数空间）：
+
+```python
+class SmaOptimizedStrategy(IStrategy):
+    # 让 hyperopt 在 5~30 之间搜短均线、30~100 之间搜长均线
+    sma_short = IntParameter(5, 30, default=10, space="buy")
+    sma_long = IntParameter(30, 100, default=50, space="buy")
+```
+
+**完整闭环（调参 → 回测）：**
+
+```powershell
+# 1. 自动调参：搜索最优均线组合（这里只演示 30 轮、用最近 3 个月数据）
+.\.venv\Scripts\freqtrade.exe hyperopt --config config.json --strategy SmaOptimizedStrategy --spaces buy --hyperopt-loss SharpeHyperOptLoss --epochs 30 --timerange 20260801-
+
+# 2. 调参结果会自动保存到 user_data\strategies\SmaOptimizedStrategy.json
+
+# 3. 直接回测：freqtrade 会自动加载上面的参数文件，用最优参数跑
+.\.venv\Scripts\freqtrade.exe backtesting --config config.json --strategy SmaOptimizedStrategy --timerange 20260801-
+```
+
+**命令参数说明：**
+
+| 参数 | 含义 |
+|---|---|
+| `--spaces buy` | 优化"买入"空间的参数 |
+| `--epochs 30` | 搜索轮数（越大越充分，也越慢） |
+| `--hyperopt-loss SharpeHyperOptLoss` | 优化目标（夏普比率） |
+| `--timerange 20260801-` | 用哪段数据来调参 |
+
+> **重要提醒（避免入坑）**：hyperopt 只是"在历史数据里找表现最好的参数"，本质是**曲线拟合**。上面这个双均线策略调出来的最优参数（`sma_short=26, sma_long=98`）在 3 个月里依然是 **-35%** 亏损——说明策略本身不赚钱，调参只是把"最不差"的组合挑出来。真正有效的做法是：调参只看**样本内**，再用**样本外**的一段数据回测验证，两者都稳定才算数。
+
+---
+
+## 配置说明
+
+主配置在 `config.json`，常用项：
+
+| 配置项 | 含义 | 当前值 |
+|---|---|---|
+| `dry_run` | 是否模拟盘 | `true` |
+| `dry_run_wallet` | 模拟盘初始资金（USDT） | `1000` |
+| `stake_currency` | 计价货币 | `USDT` |
+| `stake_amount` | 每笔投入（`unlimited` = 全仓） | `unlimited` |
+| `max_open_trades` | 最大同时持仓数 | `1` |
+| `timeframe` | K 线周期 | `5m` |
+| `exchange.pair_whitelist` | 交易对白名单 | `["BTC/USDT"]` |
+
+**想加别的品种**：改 `pair_whitelist`，例如 `["BTC/USDT", "ETH/USDT"]`。
+
+---
+
+## 网络与合规（重要，请先读）
+
+你的网络环境是**中国大陆**，直连币安 `api.binance.com` 会被墙。本项目因此做了两个特殊处理（都在 `config.json` 的 `ccxt_config` 里）：
+
+1. **行情走币安官方数据镜像** `data-api.binance.vision`（国内可访问，但较慢）
+2. **只加载现货市场**（`fetchMarkets.types: ["spot"]`），绕开被墙的合约接口
+
+**这套方案能覆盖：下载数据、回测、模拟盘（dry-run）。**
+
+但它**不能**覆盖：测试网下单、实盘下单——这两者必须能访问 `api.binance.com`。
+
+**将来要接测试网 / 实盘时**，你需要一个本地代理（Clash / V2Ray），然后改 `config.json`：
+
+```json
+"ccxt_config": {
+  "proxies": {
+    "http": "http://127.0.0.1:7890",
+    "https": "http://127.0.0.1:7890"
+  }
+}
+```
+
+（`7890` 换成你代理软件的实际端口，常见的有 7890 / 10809 / 10808）
+
+**合规提醒**：币安已于 2021 年退出中国大陆市场，大陆用户使用存在政策风险，且出入金（法币兑换）困难。本项目仅用于学习，投入的资金必须是亏得起的钱。
+
+---
+
+## 学习路线建议
+
+1. **跑通**：执行上面的「快速开始」三步，确认能下载、回测、跑模拟盘
+2. **改参数**：复制策略，改均线周期（如 SMA 20/60），回测对比，理解参数影响
+3. **自动调参**：用 `SmaOptimizedStrategy` + `hyperopt`，体会「调参 → 回测」闭环
+4. **拉长数据**：下载 1 年数据（`--days 365 --prepend`），观察策略在不同行情下的表现
+5. **加品种**：在 `pair_whitelist` 加 `ETH/USDT`，体会多品种
+6. **接测试网**：配好代理后接币安测试网，验证真实下单链路
+7. **小资金实盘**：最后才考虑真钱，仓位从极小开始
+
+> 阶段 1–4 都不需要代理，现在就能做。
+
+---
+
+## 常见问题（FAQ）
+
+**Q：报 `No strategy set`？**
+A：`trade` / `backtesting` 命令要加 `--strategy SimpleStrategy`。
+
+**Q：报 `RequestTimeout` / 下载很慢？**
+A：数据镜像在国内访问较慢，是正常的。多等一会，或重试一次。
+
+**Q：提示找不到 `freqtrade` 命令？**
+A：不要直接用 `freqtrade`，要用完整路径 `.\.venv\Scripts\freqtrade.exe`。
+
+**Q：报 `No module named 'filelock'`？**
+A：hyperopt 依赖没装。执行 `.\.venv\Scripts\python.exe -m pip install "freqtrade[hyperopt]"`。
+
+**Q：下载数据时提示 `earlier than local data start date ... Use --prepend`？**
+A：本地已有较新数据，要往前补历史就加 `--prepend`，要全部重下就加 `--erase`。
+
+**Q：想清空回测结果 / 重新下载数据？**
+A：删掉 `user_data\backtest_results\` 和 `user_data\data\binance\` 下的文件即可。
+
+**Q：`--timerange` 的日期格式？**
+A：`YYYYMMDD`，例如 `20260101-20260201`（闭区间），或 `20260101-`（到今天）。

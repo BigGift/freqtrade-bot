@@ -1,0 +1,26 @@
+{
+  "strategy_name": "SmaOptimizedStrategy",
+  "params": {
+    "roi": {
+      "0": 0.1
+    },
+    "stoploss": {
+      "stoploss": -0.1
+    },
+    "trailing": {
+      "trailing_stop": false,
+      "trailing_stop_positive": null,
+      "trailing_stop_positive_offset": 0.0,
+      "trailing_only_offset_is_reached": false
+    },
+    "max_open_trades": {
+      "max_open_trades": 1
+    },
+    "buy": {
+      "sma_long": 98,
+      "sma_short": 26
+    }
+  },
+  "ft_stratparam_v": 1,
+  "export_time": "2026-11-24 16:01:14.812996+00:00"
+}
