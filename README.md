@@ -14,14 +14,16 @@
 
 ```
 freqtrade-bot/
-├── config.json                      # 主配置（交易对、资金、网络等）
+├── config.json                      # BTC 配置（主配置）
+├── config-gold.json                 # 黄金配置（PAXG/USDT）
 ├── README.md                        # 本文件
 ├── run-backtest.ps1                 # 一键回测 + 自动生成图表（见下文）
 ├── requirements.txt                 # 依赖清单
 ├── user_data/
 │   ├── strategies/
 │   │   ├── SimpleStrategy.py        # 示例策略：双均线金叉/死叉
-│   │   ├── SmaOptimizedStrategy.py  # 参数化策略：可用 hyperopt 自动调参
+│   │   ├── SmaOptimizedStrategy.py  # BTC 参数化策略：可用 hyperopt 自动调参
+│   │   ├── GoldStrategy.py          # 黄金（PAXG/USDT）参数化策略
 │   │   └── SmaOptimizedStrategy.json # hyperopt 找到的最优参数（回测自动加载）
 │   ├── data/
 │   │   └── binance/                 # 下载的历史 K 线数据（回测用）
@@ -78,6 +80,14 @@ cd D:\VsWorkSpace\freqtrade-bot
 - `--days 365`：最近 365 天；`--timerange 20251101-`：从指定日期到今天
 - **第一次下载前先加 `--prepend`**：如果本地已有较新的数据、想往前补更早的历史，必须加 `--prepend`，否则只会下载"现在往前"这一段
 - 数据会存到 `user_data\data\binance\`
+
+**下载黄金数据**（PAXG/USDT，锚定黄金的代币，1 PAXG ≈ 1 盎司黄金）：
+
+```powershell
+.\.venv\Scripts\freqtrade.exe download-data --config config-gold.json --timeframe 5m --days 365
+```
+
+> 币安现货上没有 `GOLD/USDT`，黄金代币叫 **PAXG**（PAX Gold）和 **XAUT**（Tether Gold）。本项目黄金用 PAXG/USDT（流动性更好）。
 
 ### 第 2 步：回测
 
@@ -153,11 +163,11 @@ cd D:\VsWorkSpace\freqtrade-bot
 手动跑「回测 + 绘图」太繁琐，项目里提供了 [run-backtest.ps1](run-backtest.ps1)，一条命令自动完成**回测 → 生成利润曲线 → （可选）生成 K线图**，并且每个图表文件名都带**策略名 + 时间戳**，不会互相覆盖，方便对比不同参数/不同策略的结果。
 
 ```powershell
-# 最简用法：回测 + 利润曲线图
+# BTC：最简用法，回测 + 利润曲线图
 .\run-backtest.ps1 -Strategy SmaOptimizedStrategy
 
-# 指定回测时间范围，并额外生成 K线图
-.\run-backtest.ps1 -Strategy SmaOptimizedStrategy -Timerange 20260801- -Candles 20261101-20261120
+# 黄金：用黄金配置 + 黄金策略，并额外生成 K线图
+.\run-backtest.ps1 -Config config-gold.json -Strategy GoldStrategy -Candles 20261101-20261115
 
 # 生成后自动用浏览器打开
 .\run-backtest.ps1 -Strategy SmaOptimizedStrategy -Open
@@ -166,8 +176,10 @@ cd D:\VsWorkSpace\freqtrade-bot
 | 参数 | 含义 | 默认值 |
 |---|---|---|
 | `-Strategy` | 策略名 | `SmaOptimizedStrategy` |
+| `-Config` | 配置文件（黄金用 `config-gold.json`） | `config.json` |
 | `-Timerange` | 回测时间范围（如 `20260801-`） | 空 = 全部数据 |
 | `-Candles` | K线图时间范围（如 `20261101-20261120`） | 空 = 不生成 K线图 |
+| `-Pairs` | K线图交易对（留空则自动读配置白名单） | 自动读取 |
 | `-Open` | 生成后自动打开图表 | 关 |
 
 生成的图表存在 `user_data\plot\`，命名规则：
