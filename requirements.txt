@@ -1,1 +1,1 @@
-freqtrade[hyperopt]==2026.10
+freqtrade[hyperopt,plot]==2026.10

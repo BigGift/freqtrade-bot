@@ -16,6 +16,8 @@
 freqtrade-bot/
 ├── config.json                      # 主配置（交易对、资金、网络等）
 ├── README.md                        # 本文件
+├── run-backtest.ps1                 # 一键回测 + 自动生成图表（见下文）
+├── requirements.txt                 # 依赖清单
 ├── user_data/
 │   ├── strategies/
 │   │   ├── SimpleStrategy.py        # 示例策略：双均线金叉/死叉
@@ -23,8 +25,9 @@ freqtrade-bot/
 │   │   └── SmaOptimizedStrategy.json # hyperopt 找到的最优参数（回测自动加载）
 │   ├── data/
 │   │   └── binance/                 # 下载的历史 K 线数据（回测用）
-│   ├── backtest_results/            # 回测报告输出
-│   └── hyperopt_results/            # hyperopt 自动调参结果
+│   ├── backtest_results/            # 回测报告输出（zip + meta.json）
+│   ├── hyperopt_results/            # hyperopt 自动调参结果
+│   └── plot/                        # 生成的 HTML 图表（利润曲线、K 线买卖点）
 └── .venv/                           # Python 虚拟环境（已装好 freqtrade）
 ```
 
@@ -41,14 +44,14 @@ freqtrade-bot/
 | TA-Lib | 0.8.3.post1 |
 | ccxt | 4.5.94 |
 | hyperopt 依赖 | optuna 5.1.0 / scikit-learn 1.9.1 |
+| 绘图依赖 | plotly 7.2.0 |
 
 所有依赖已安装到 `.venv`，无需重新安装。以后若重装，命令为：
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install freqtrade
-.\.venv\Scripts\python.exe -m pip install "freqtrade[hyperopt]"   # 自动调参需要
+.\.venv\Scripts\python.exe -m pip install "freqtrade[hyperopt,plot]"   # 一次装齐：回测 + 调参 + 绘图
 ```
 
 ---
@@ -93,6 +96,85 @@ cd D:\VsWorkSpace\freqtrade-bot
 - `--dry-run`：用**真实行情、模拟成交**，不花一分钱，也不发真实订单
 - 看到 `state='RUNNING'` 和 `Bot heartbeat` 就说明在跑了
 - 按 `Ctrl + C` 停止
+
+---
+
+## 如何查看回测结果（不用每次重跑）
+
+回测结果**已经保存在磁盘上**（`user_data\backtest_results\`），不需要每次重新跑 `backtesting`。有四种查看方式：
+
+### 1. 表格：随时重看（终端）
+
+```powershell
+.\.venv\Scripts\freqtrade.exe backtesting-show --config config.json
+```
+
+直接读出**最近一次**保存的回测绩效表，速度快、不重新计算。
+
+想看某一次特定的结果，用 `--backtest-filename` 指定：
+
+```powershell
+.\.venv\Scripts\freqtrade.exe backtesting-show --config config.json --backtest-filename backtest-result-2026-11-24_16-08-15.zip
+```
+
+### 2. 利润曲线图（HTML，可在 VSCode / 浏览器看）
+
+```powershell
+.\.venv\Scripts\freqtrade.exe plot-profit --config config.json
+```
+
+生成 `user_data\plot\freqtrade-profit-plot.html`，双击用浏览器打开即可看到账户资金随时间变化的曲线。
+
+### 3. K 线图 + 买卖点标注（HTML，最直观）
+
+```powershell
+.\.venv\Scripts\freqtrade.exe plot-dataframe --config config.json --strategy SmaOptimizedStrategy --pairs BTC/USDT --timerange 20261101-20261120
+```
+
+生成 `user_data\plot\freqtrade-plot-BTC_USDT-5m.html`，在 K 线上标出每个**买入点 / 卖出点**（盈利离场绿色、亏损离场红色），适合对照理解策略到底在什么价位买卖。
+
+### 4. 逐笔交易交互分析（终端）
+
+```powershell
+.\.venv\Scripts\freqtrade.exe backtesting-analysis --config config.json
+```
+
+进入交互式界面，可筛选/查看每一笔交易的进出场原因。
+
+> **为什么在 VSCode 里双击那些文件"打不开"？**
+> 回测结果目录里存的是三种文件：`meta.json`（只有一行元数据，不是结果）、`.zip`（压缩包，真结果在包里）、`.feather`（二进制数据）。直接双击自然打不开。
+> 正确做法是用上面的命令，或把生成的 HTML 图在浏览器里打开。
+
+> **首次使用绘图命令前**，需要装绘图依赖（本项目已装好）：
+> `pip install "freqtrade[plot]"`
+
+### 5. 一键脚本：回测后自动出图（推荐）
+
+手动跑「回测 + 绘图」太繁琐，项目里提供了 [run-backtest.ps1](run-backtest.ps1)，一条命令自动完成**回测 → 生成利润曲线 → （可选）生成 K线图**，并且每个图表文件名都带**策略名 + 时间戳**，不会互相覆盖，方便对比不同参数/不同策略的结果。
+
+```powershell
+# 最简用法：回测 + 利润曲线图
+.\run-backtest.ps1 -Strategy SmaOptimizedStrategy
+
+# 指定回测时间范围，并额外生成 K线图
+.\run-backtest.ps1 -Strategy SmaOptimizedStrategy -Timerange 20260801- -Candles 20261101-20261120
+
+# 生成后自动用浏览器打开
+.\run-backtest.ps1 -Strategy SmaOptimizedStrategy -Open
+```
+
+| 参数 | 含义 | 默认值 |
+|---|---|---|
+| `-Strategy` | 策略名 | `SmaOptimizedStrategy` |
+| `-Timerange` | 回测时间范围（如 `20260801-`） | 空 = 全部数据 |
+| `-Candles` | K线图时间范围（如 `20261101-20261120`） | 空 = 不生成 K线图 |
+| `-Open` | 生成后自动打开图表 | 关 |
+
+生成的图表存在 `user_data\plot\`，命名规则：
+- 利润曲线：`profit-{策略}-{时间戳}.html`
+- K 线图：`candles-{策略}-{时间戳}.html`
+
+> 若遇到「禁止运行脚本」的报错，用 `powershell -ExecutionPolicy Bypass -File .\run-backtest.ps1 -Strategy SmaOptimizedStrategy` 绕过执行策略。
 
 ---
 
