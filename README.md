@@ -23,7 +23,7 @@ freqtrade-bot/
 │   ├── strategies/
 │   │   ├── SimpleStrategy.py        # 示例策略：双均线金叉/死叉
 │   │   ├── SmaOptimizedStrategy.py  # BTC 参数化策略：可用 hyperopt 自动调参
-│   │   ├── GoldStrategy.py          # 黄金（PAXG/USDT）参数化策略
+│   │   ├── GoldStrategy.py          # 黄金（PAXG/USDT:USDT 永续）3m 区间+趋势+成交量双向策略
 │   │   └── SmaOptimizedStrategy.json # hyperopt 找到的最优参数（回测自动加载）
 │   ├── data/
 │   │   └── binance/                 # 下载的历史 K 线数据（回测用）
@@ -81,11 +81,15 @@ cd D:\VsWorkSpace\freqtrade-bot
 - **第一次下载前先加 `--prepend`**：如果本地已有较新的数据、想往前补更早的历史，必须加 `--prepend`，否则只会下载"现在往前"这一段
 - 数据会存到 `user_data\data\binance\`
 
-**下载黄金数据**（PAXG/USDT，锚定黄金的代币，1 PAXG ≈ 1 盎司黄金）：
+**下载黄金数据**（PAXG/USDT:USDT 永续合约，锚定黄金的代币，1 PAXG ≈ 1 盎司黄金）：
 
 ```powershell
-.\.venv\Scripts\freqtrade.exe download-data --config config-gold.json --timeframe 5m --days 365
+.\.venv\Scripts\freqtrade.exe download-data --config config-gold.json --timeframe 3m --days 365
 ```
+
+> 黄金策略用 **3 分钟** K 线（区间交易，持仓约半小时），所以下载时 `--timeframe` 要写 `3m`。按需用 `--days` 控制数据量（例如 `--days 30`）。
+
+> 黄金配置 `config-gold.json` 是**合约模式**（`trading_mode=futures`、`margin_mode=isolated`），交易对为 `PAXG/USDT:USDT`（可做多也可做空）。`download-data` 会自动同时下载：3m K 线 + 1h 标记价（mark）+ 资金费率（funding rate）三类数据，回测才会计算资金费用。
 
 > 币安现货上没有 `GOLD/USDT`，黄金代币叫 **PAXG**（PAX Gold）和 **XAUT**（Tether Gold）。本项目黄金用 PAXG/USDT（流动性更好）。
 
@@ -297,27 +301,27 @@ class SmaOptimizedStrategy(IStrategy):
 
 ## 网络与合规（重要，请先读）
 
-你的网络环境是**中国大陆**，直连币安 `api.binance.com` 会被墙。本项目因此做了两个特殊处理（都在 `config.json` 的 `ccxt_config` 里）：
+你的网络环境是**中国大陆**，直连币安 `api.binance.com` 会被墙。本项目分别处理现货与合约：
 
-1. **行情走币安官方数据镜像** `data-api.binance.vision`（国内可访问，但较慢）
-2. **只加载现货市场**（`fetchMarkets.types: ["spot"]`），绕开被墙的合约接口
+**1. 现货（`config.json`，BTC/USDT）**
+- 行情走币安官方数据镜像 `data-api.binance.vision`（国内可访问，但较慢）
+- 只加载现货市场（`fetchMarkets.types: ["spot"]`），绕开被墙的现货接口
 
-**这套方案能覆盖：下载数据、回测、模拟盘（dry-run）。**
-
-但它**不能**覆盖：测试网下单、实盘下单——这两者必须能访问 `api.binance.com`。
-
-**将来要接测试网 / 实盘时**，你需要一个本地代理（Clash / V2Ray），然后改 `config.json`：
+**2. 黄金合约（`config-gold.json`，PAXG/USDT:USDT 永续）**
+- 合约行情接口 `fapi.binance.com` 没有官方数据镜像，必须走本地代理（Clash / V2Ray）
+- `config-gold.json` 已配好本地代理（端口 21081）：
 
 ```json
 "ccxt_config": {
-  "proxies": {
-    "http": "http://127.0.0.1:7890",
-    "https": "http://127.0.0.1:7890"
-  }
+  "httpsProxy": "http://127.0.0.1:21081"
 }
 ```
 
-（`7890` 换成你代理软件的实际端口，常见的有 7890 / 10809 / 10808）
+> 注意用 `httpsProxy`（不是 `proxies`）：freqtrade 走 ccxt 的**异步**客户端，只认 `httpProxy` / `httpsProxy` 这种单键写法，且一次只能配一个。币安接口全是 HTTPS，所以只配 `httpsProxy`。端口 `21081` 换成你代理软件的实际端口（常见 7890 / 10809 / 10808）。
+
+**这套方案能覆盖：下载数据、回测、模拟盘（dry-run）。**
+
+但它**不能**覆盖：测试网下单、实盘下单——现货实盘必须能访问 `api.binance.com`，合约实盘必须能访问 `fapi.binance.com`。
 
 **合规提醒**：币安已于 2021 年退出中国大陆市场，大陆用户使用存在政策风险，且出入金（法币兑换）困难。本项目仅用于学习，投入的资金必须是亏得起的钱。
 
@@ -333,7 +337,7 @@ class SmaOptimizedStrategy(IStrategy):
 6. **接测试网**：配好代理后接币安测试网，验证真实下单链路
 7. **小资金实盘**：最后才考虑真钱，仓位从极小开始
 
-> 阶段 1–4 都不需要代理，现在就能做。
+> BTC 现货的阶段 1–4 不需要代理；黄金合约（`config-gold.json`）需要本地代理才能下载数据、回测和跑模拟盘。
 
 ---
 

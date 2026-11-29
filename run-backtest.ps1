@@ -28,10 +28,10 @@ Set-Location $PSScriptRoot
 $ft       = Join-Path $PSScriptRoot ".venv\Scripts\freqtrade.exe"
 $plotDir  = Join-Path $PSScriptRoot "user_data\plot"
 $stamp    = Get-Date -Format "yyyyMMdd-HHmmss"
+$cfg      = Get-Content $Config -Raw | ConvertFrom-Json
 
 # 未指定交易对时，自动从配置文件白名单取第一个
 if (-not $Pairs) {
-    $cfg = Get-Content $Config -Raw | ConvertFrom-Json
     $Pairs = $cfg.exchange.pair_whitelist[0]
 }
 
@@ -61,8 +61,9 @@ if (Test-Path $profitSrc) {
 if ($Candles) {
     Write-Host "`n===== [3/3] 生成 K线图 ($Pairs / $Candles) =====" -ForegroundColor Cyan
     & $ft plot-dataframe --config $Config --strategy $Strategy --pairs $Pairs --timerange $Candles 2>&1 | Out-Host
-    $pairTag = $Pairs -replace '/', '_'
-    $candleSrc = Join-Path $plotDir "freqtrade-plot-${pairTag}-5m.html"
+    $pairTag = $Pairs -replace '[/ .@$+:]', '_'
+    $tf = $cfg.timeframe
+    $candleSrc = Join-Path $plotDir "freqtrade-plot-${pairTag}-${tf}.html"
     if (Test-Path $candleSrc) {
         $candleDst = Join-Path $plotDir "candles-${Strategy}-${stamp}.html"
         Move-Item $candleSrc $candleDst -Force

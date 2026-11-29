@@ -1,13 +1,16 @@
 {
   "dry_run": true,
   "dry_run_wallet": 1000,
-  "trading_mode": "spot",
+  "trading_mode": "futures",
+  "margin_mode": "isolated",
   "stake_currency": "USDT",
   "stake_amount": "unlimited",
   "tradable_balance_ratio": 0.99,
+  "fee": 0.0004,
+  "futures_funding_rate": 0.0001,
   "fiat_display_currency": "USD",
   "max_open_trades": 1,
-  "timeframe": "5m",
+  "timeframe": "3m",
   "cancel_open_orders_on_exit": true,
   "entry_pricing": {
     "price_side": "same",
@@ -32,32 +35,26 @@
       "enableRateLimit": true,
       "timeout": 60000,
       "options": {
+        "defaultType": "swap",
         "fetchMarkets": {
-          "types": ["spot"]
+          "types": ["linear"]
         }
       },
-      "urls": {
-        "api": {
-          "public": "https://data-api.binance.vision/api/v3"
-        }
-      }
+      "httpsProxy": "http://127.0.0.1:21081"
     },
     "ccxt_async_config": {
       "enableRateLimit": true,
       "timeout": 60000,
       "options": {
+        "defaultType": "swap",
         "fetchMarkets": {
-          "types": ["spot"]
+          "types": ["linear"]
         }
       },
-      "urls": {
-        "api": {
-          "public": "https://data-api.binance.vision/api/v3"
-        }
-      }
+      "httpsProxy": "http://127.0.0.1:21081"
     },
     "pair_whitelist": [
-      "PAXG/USDT"
+      "PAXG/USDT:USDT"
     ],
     "pair_blacklist": []
   },
