@@ -10,7 +10,7 @@
   "futures_funding_rate": 0.0001,
   "fiat_display_currency": "USD",
   "max_open_trades": 1,
-  "timeframe": "3m",
+  "timeframe": "1m",
   "cancel_open_orders_on_exit": true,
   "entry_pricing": {
     "price_side": "same",
@@ -65,6 +65,14 @@
   ],
   "bot_name": "freqtrade-bot-gold",
   "initial_state": "running",
+  "api_server": {
+    "enabled": true,
+    "listen_ip_address": "127.0.0.1",
+    "listen_port": 8080,
+    "username": "freqtrade",
+    "password": "freqtrade",
+    "jwt_secret_key": "0bdf8693259367446d63d9e7a618daa0b5f8d167165a1ecc55b90a8181289058"
+  },
   "internals": {
     "process_throttle_secs": 5
   }

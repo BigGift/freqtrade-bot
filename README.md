@@ -23,7 +23,7 @@ freqtrade-bot/
 │   ├── strategies/
 │   │   ├── SimpleStrategy.py        # 示例策略：双均线金叉/死叉
 │   │   ├── SmaOptimizedStrategy.py  # BTC 参数化策略：可用 hyperopt 自动调参
-│   │   ├── GoldStrategy.py          # 黄金（PAXG/USDT:USDT 永续）3m 区间+趋势+成交量双向策略
+│   │   ├── GoldStrategy.py          # 黄金（PAXG/USDT:USDT 永续）1m 区间+趋势+成交量双向策略
 │   │   └── SmaOptimizedStrategy.json # hyperopt 找到的最优参数（回测自动加载）
 │   ├── data/
 │   │   └── binance/                 # 下载的历史 K 线数据（回测用）
@@ -84,12 +84,12 @@ cd D:\VsWorkSpace\freqtrade-bot
 **下载黄金数据**（PAXG/USDT:USDT 永续合约，锚定黄金的代币，1 PAXG ≈ 1 盎司黄金）：
 
 ```powershell
-.\.venv\Scripts\freqtrade.exe download-data --config config-gold.json --timeframe 3m --days 365
+.\.venv\Scripts\freqtrade.exe download-data --config config-gold.json --timeframe 1m --days 365
 ```
 
-> 黄金策略用 **3 分钟** K 线（区间交易，持仓约半小时），所以下载时 `--timeframe` 要写 `3m`。按需用 `--days` 控制数据量（例如 `--days 30`）。
+> 黄金策略用 **1 分钟** K 线（区间交易，持仓约半小时），所以下载时 `--timeframe` 要写 `1m`。1m 数据量比 5m 大 5 倍，下载会更慢、占更多磁盘，按需用 `--days` 调小（例如 `--days 30`）。
 
-> 黄金配置 `config-gold.json` 是**合约模式**（`trading_mode=futures`、`margin_mode=isolated`），交易对为 `PAXG/USDT:USDT`（可做多也可做空）。`download-data` 会自动同时下载：3m K 线 + 1h 标记价（mark）+ 资金费率（funding rate）三类数据，回测才会计算资金费用。
+> 黄金配置 `config-gold.json` 是**合约模式**（`trading_mode=futures`、`margin_mode=isolated`），交易对为 `PAXG/USDT:USDT`（可做多也可做空）。`download-data` 会自动同时下载：1m K 线 + 1h 标记价（mark）+ 资金费率（funding rate）三类数据，回测才会计算资金费用。
 
 > 币安现货上没有 `GOLD/USDT`，黄金代币叫 **PAXG**（PAX Gold）和 **XAUT**（Tether Gold）。本项目黄金用 PAXG/USDT（流动性更好）。
 
@@ -110,6 +110,52 @@ cd D:\VsWorkSpace\freqtrade-bot
 - `--dry-run`：用**真实行情、模拟成交**，不花一分钱，也不发真实订单
 - 看到 `state='RUNNING'` 和 `Bot heartbeat` 就说明在跑了
 - 按 `Ctrl + C` 停止
+
+### 监控面板（FreqUI Web 面板）
+
+机器人内置一个 Web 仪表盘（FreqUI），浏览器打开就能看余额、持仓、成交记录和 K 线买卖点，不依赖 Telegram、也不需要连外网。面板**跑在机器人进程里**，停机器人面板就停。
+
+**配置**（黄金配置 `config-gold.json` 里已配好）：
+
+```json
+"api_server": {
+  "enabled": true,
+  "listen_ip_address": "127.0.0.1",
+  "listen_port": 8080,
+  "username": "freqtrade",
+  "password": "freqtrade",
+  "jwt_secret_key": "随机长字符串"
+}
+```
+
+**三步使用**：
+
+```powershell
+# 1. 首次安装 UI 文件（一次性；若下载失败，先挂代理再执行）
+.\.venv\Scripts\freqtrade.exe install-ui
+
+# 2. 正常启动机器人
+.\.venv\Scripts\freqtrade.exe trade --config config-gold.json --strategy GoldStrategy
+
+# 3. 浏览器打开
+# http://127.0.0.1:8080
+```
+
+登录用 `username` / `password`（默认 `freqtrade` / `freqtrade`，**记得改成自己的**）。
+
+面板里能看到：
+- 账户余额、当前持仓、未平仓订单
+- 逐笔成交记录、盈亏曲线、每日收益
+- 每个交易对的 K 线图 + 买入/卖出点标注
+
+**安全提示**：
+- `listen_ip_address` 默认 `127.0.0.1`，只有本机能访问；要让手机/别的电脑访问再改成 `0.0.0.0`，并且务必改强密码和 `jwt_secret_key`。
+- 首次安装 UI 时如果下载慢或失败（访问 GitHub 受阻），先在 PowerShell 里挂代理再执行：
+
+```powershell
+$env:HTTPS_PROXY="http://127.0.0.1:21081"; $env:HTTP_PROXY="http://127.0.0.1:21081"
+.\.venv\Scripts\freqtrade.exe install-ui
+```
 
 ---
 

@@ -6,12 +6,12 @@ from freqtrade.strategy import IStrategy, IntParameter, DecimalParameter
 
 class GoldStrategy(IStrategy):
     """
-    黄金永续（PAXG/USDT:USDT）3 分钟「区间 + 趋势 + 成交量」双向策略。
+    黄金永续（PAXG/USDT:USDT）1 分钟「区间 + 趋势 + 成交量」双向策略。
 
     对应你的 4 条交易规则：
 
-    1. 3 分钟 K 线，持仓约半小时
-       -> timeframe = "3m"，minimal_roi 用时间分层表达「拿 30 分钟走人」的预期。
+    1. 1 分钟 K 线，持仓约半小时
+       -> timeframe = "1m"，minimal_roi 用时间分层表达「拿 30 分钟走人」的预期。
 
     2. 区间交易：曲线平稳（ADX 低）时顺势下单（做多或做空）
        -> 做多 = 区间 + 方向向上（ema_fast > ema_slow）+ 价格在快线上方 + 放量确认；
@@ -57,7 +57,7 @@ class GoldStrategy(IStrategy):
         "60": 0.0015,  # 60 分钟后 0.15% 就落袋
     }
     stoploss = -0.01
-    timeframe = "3m"
+    timeframe = "1m"
 
     def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         # 趋势强度：ADX 低 = 区间震荡（曲线平稳）
