@@ -148,6 +148,23 @@ cd D:\VsWorkSpace\freqtrade-bot
 - 逐笔成交记录、盈亏曲线、每日收益
 - 每个交易对的 K 线图 + 买入/卖出点标注
 
+**如何停止**：
+- 关闭浏览器标签页只是关掉界面，**机器人后台进程还在运行**，必须单独停止。
+- 推荐：回到启动机器人的那个终端窗口，按 `Ctrl + C`。
+- 终端窗口已经关了的话，在 PowerShell 执行：
+
+```powershell
+Get-Process -Name freqtrade | Stop-Process -Force
+```
+
+或者打开任务管理器，找到 `freqtrade` 进程点「结束任务」。
+
+**FreqUI 是看什么用的？**
+- `freqtrade trade` + FreqUI = 实时监控（模拟盘/实盘的余额、持仓、成交、实时 K 线），**不是用来看回测的**。
+- 想看回测，两种方式：
+  1. 命令行出图（最快，见下一节「如何查看回测结果」）：`plot-profit` 画利润曲线、`plot-dataframe` 画 K 线买卖点；
+  2. 在 UI 里交互式跑回测：改用 `freqtrade webserver --config config-gold.json` 启动（此时**机器人不交易**），面板里会多出 Backtest 页签，可选时间范围/策略、跑回测、看结果和图表。
+
 **安全提示**：
 - `listen_ip_address` 默认 `127.0.0.1`，只有本机能访问；要让手机/别的电脑访问再改成 `0.0.0.0`，并且务必改强密码和 `jwt_secret_key`。
 - 首次安装 UI 时如果下载慢或失败（访问 GitHub 受阻），先在 PowerShell 里挂代理再执行：
