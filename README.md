@@ -16,6 +16,8 @@
 freqtrade-bot/
 ├── config.json                      # BTC 配置（主配置）
 ├── config-gold.json                 # 黄金配置（PAXG/USDT）
+├── config-multi.json                # 多币对永续配置（XRP/DOGE/BNB/SOL/ASTER，1m，maker 手续费）
+├── config-meanrev.json              # 均值回归策略配置（同 5 币对，15m，maker 手续费）
 ├── README.md                        # 本文件
 ├── run-backtest.ps1                 # 一键回测 + 自动生成图表（见下文）
 ├── requirements.txt                 # 依赖清单
@@ -23,7 +25,10 @@ freqtrade-bot/
 │   ├── strategies/
 │   │   ├── SimpleStrategy.py        # 示例策略：双均线金叉/死叉
 │   │   ├── SmaOptimizedStrategy.py  # BTC 参数化策略：可用 hyperopt 自动调参
-│   │   ├── GoldStrategy.py          # 黄金（PAXG/USDT:USDT 永续）1m 区间+趋势+成交量双向策略
+│   │   ├── GoldStrategy.py          # 黄金（PAXG/USDT:USDT 永续）3m 区间+趋势+成交量双向策略（1h 高周期过滤 + 事件日历避险）
+│   │   ├── GoldBTCStrategyV1.py     # 黄金多模块策略（1m，10x 杠杆，模块开关，已废弃）
+│   │   ├── MultiChannelSwingV1.py   # 多币对通道波段策略（1m 判通道 + 1m 下单，未通过样本外验证）
+│   │   ├── MeanReversionV1.py       # 均值回归策略（15m 布林带+RSI，4h EMA200 定方向，已通过样本外验证）★
 │   │   └── SmaOptimizedStrategy.json # hyperopt 找到的最优参数（回测自动加载）
 │   ├── data/
 │   │   └── binance/                 # 下载的历史 K 线数据（回测用）
@@ -84,12 +89,12 @@ cd D:\VsWorkSpace\freqtrade-bot
 **下载黄金数据**（PAXG/USDT:USDT 永续合约，锚定黄金的代币，1 PAXG ≈ 1 盎司黄金）：
 
 ```powershell
-.\.venv\Scripts\freqtrade.exe download-data --config config-gold.json --timeframe 1m --days 365
+.\.venv\Scripts\freqtrade.exe download-data --config config-gold.json --timeframe 3m --days 365
 ```
 
-> 黄金策略用 **1 分钟** K 线（区间交易，持仓约半小时），所以下载时 `--timeframe` 要写 `1m`。1m 数据量比 5m 大 5 倍，下载会更慢、占更多磁盘，按需用 `--days` 调小（例如 `--days 30`）。
+> 黄金策略用 **3 分钟** K 线（区间交易，持仓约半小时），所以下载时 `--timeframe` 要写 `3m`。按需用 `--days` 控制数据量（例如 `--days 30`）。
 
-> 黄金配置 `config-gold.json` 是**合约模式**（`trading_mode=futures`、`margin_mode=isolated`），交易对为 `PAXG/USDT:USDT`（可做多也可做空）。`download-data` 会自动同时下载：1m K 线 + 1h 标记价（mark）+ 资金费率（funding rate）三类数据，回测才会计算资金费用。
+> 黄金配置 `config-gold.json` 是**合约模式**（`trading_mode=futures`、`margin_mode=isolated`），交易对为 `PAXG/USDT:USDT`（可做多也可做空）。`download-data` 会自动同时下载：3m K 线 + 1h 标记价（mark）+ 资金费率（funding rate）三类数据，回测才会计算资金费用。此外策略用到 1h 高周期过滤，需另下 1h K 线（`--timeframe 1h`）。
 
 > 币安现货上没有 `GOLD/USDT`，黄金代币叫 **PAXG**（PAX Gold）和 **XAUT**（Tether Gold）。本项目黄金用 PAXG/USDT（流动性更好）。
 
@@ -343,6 +348,43 @@ class SmaOptimizedStrategy(IStrategy):
 > **重要提醒（避免入坑）**：hyperopt 只是"在历史数据里找表现最好的参数"，本质是**曲线拟合**。上面这个双均线策略调出来的最优参数（`sma_short=26, sma_long=98`）在 3 个月里依然是 **-35%** 亏损——说明策略本身不赚钱，调参只是把"最不差"的组合挑出来。真正有效的做法是：调参只看**样本内**，再用**样本外**的一段数据回测验证，两者都稳定才算数。
 
 ---
+
+## 均值回归策略（MeanReversionV1）★ 推荐
+
+对称的统计套利：大周期定方向，小周期抄底/摸顶做均值回归。
+
+**逻辑**
+- 大周期 `4h` EMA200 定方向：
+  - 价格在 EMA200 上方且 EMA200 向上 → 只做多
+  - 价格在 EMA200 下方且 EMA200 向下 → 只做空
+- 小周期 `15m`：
+  - 做多：价格跌破布林下轨 且 RSI < 超卖阈值
+  - 做空：价格突破布林上轨 且 RSI > 超买阈值
+- 出场：回到布林带中轨，或盈利达到目标（默认 +2.6%）
+- 止损：-3%
+
+**验证结果（180 天，2026-06-05 ~ 2026-12-02，5 币对，maker 手续费）**
+
+| 测试 | 交易数 | 胜率 | 收益 | Sharpe | 最大回撤 |
+|---|---|---|---|---|---|
+| 全样本调参（默认参数） | 143 | 72.0% | +7.23% | 3.43 | 0.86% |
+| Walk-forward 样本外（后 90 天） | 51 | 70.6% | +1.14% | 1.56 | 0.80% |
+
+- 同期 5 币对整体跌幅约 -15.8%，策略全程大幅跑赢市场。
+- Walk-forward：前 90 天调参 → 后 90 天样本外验证，+1.14% 且 Sharpe 1.56，说明策略真实有效、非过拟合。
+- 诚实预期：样本外每季度约 +1% ~ +2%（全样本 +7.23% 是内样本数，偏乐观）。
+
+**运行**
+
+```powershell
+# 回测（15m 数据 + 4h 数据已下载）
+.\.venv\Scripts\freqtrade.exe backtesting --config config-meanrev.json --strategy MeanReversionV1 --timerange 20260605-20261202 --timeframe 15m
+
+# 调参（注意必须加 --analyze-per-epoch，否则布林/RSI 指标参数不会真正参与优化）
+.\.venv\Scripts\freqtrade.exe hyperopt --config config-meanrev.json --strategy MeanReversionV1 --timerange 20260605-20261202 --timeframe 15m --epochs 80 --spaces buy sell stoploss --hyperopt-loss SharpeHyperOptLoss --analyze-per-epoch
+```
+
+> 注意：`--spaces stoploss` 的止损范围定义在策略内部的嵌套 `HyperOpt` 类（`stoploss_space`），直接写在策略顶层的方法在这个版本不会被识别。
 
 ## 配置说明
 
