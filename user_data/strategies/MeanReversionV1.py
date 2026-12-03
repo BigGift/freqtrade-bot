@@ -1,4 +1,10 @@
-from freqtrade.strategy import IStrategy, IntParameter, DecimalParameter, informative
+from freqtrade.strategy import (
+    IStrategy,
+    IntParameter,
+    DecimalParameter,
+    CategoricalParameter,
+    informative,
+)
 from freqtrade.optimize.space import Categorical
 from pandas import DataFrame
 import talib.abstract as ta
@@ -15,8 +21,8 @@ class MeanReversionV1(IStrategy):
     - 小周期（15m）：
         * 做多：价格跌破布林下轨 且 RSI < 超卖阈值
         * 做空：价格突破布林上轨 且 RSI > 超买阈值
-    - 出场：回到布林带中轨，或盈利达到目标（1.5% ~ 3%）
-    - 安全止损：-3%
+    - 出场：回到目标带（中轨或对侧轨道），或盈利达到目标（2% ~ 6%，默认 3.1%）
+    - 止损：-1.25%（盈亏比约 2.5:1）
     """
 
     INTERFACE_VERSION = 3
@@ -24,26 +30,32 @@ class MeanReversionV1(IStrategy):
 
     timeframe = "15m"
 
-    stoploss = -0.03
+    stoploss = -0.0125
     minimal_roi = {}
 
-    # 入场阈值（默认值 = 全样本 180 天超参搜索最优，analyze-per-epoch）
+    # 入场阈值（默认值 = 双窗口稳健性网格搜索，最差半段收益最大化）
     buy_bb_period = IntParameter(10, 40, default=32, space="buy")
-    buy_bb_std = DecimalParameter(1.5, 3.0, default=2.2, decimals=1, space="buy")
-    buy_rsi_period = IntParameter(7, 21, default=7, space="buy")
-    buy_rsi_oversold = DecimalParameter(15, 35, default=16, decimals=0, space="buy")
-    buy_rsi_overbought = DecimalParameter(65, 85, default=72, decimals=0, space="buy")
+    buy_bb_std = DecimalParameter(1.5, 3.0, default=2.0, decimals=1, space="buy")
+    buy_rsi_period = IntParameter(7, 21, default=8, space="buy")
+    buy_rsi_oversold = DecimalParameter(15, 35, default=19, decimals=0, space="buy")
+    buy_rsi_overbought = DecimalParameter(65, 85, default=69, decimals=0, space="buy")
 
-    # 出场：回到中轨 / 止盈
-    sell_bb_period = IntParameter(10, 40, default=24, space="sell")
-    sell_bb_std = DecimalParameter(1.5, 3.0, default=1.5, decimals=1, space="sell")
-    sell_target_profit = DecimalParameter(0.015, 0.03, default=0.026, decimals=3, space="sell")
+    # 出场：止盈目标 / 回归目标带
+    sell_bb_period = IntParameter(10, 40, default=25, space="sell")
+    sell_bb_std = DecimalParameter(1.5, 3.0, default=1.8, decimals=1, space="sell")
+    sell_target_profit = DecimalParameter(0.02, 0.06, default=0.031, decimals=3, space="sell")
+    sell_exit_target = CategoricalParameter(
+        ["middle", "opposite"], default="middle", space="sell"
+    )
 
     class HyperOpt:
         @staticmethod
         def stoploss_space():
             return [
-                Categorical([-0.02, -0.025, -0.03, -0.04, -0.05], name="stoploss"),
+                Categorical(
+                    [-0.01, -0.0125, -0.015, -0.0175, -0.02, -0.025, -0.03],
+                    name="stoploss",
+                ),
             ]
 
     def informative_pairs(self):
@@ -110,18 +122,27 @@ class MeanReversionV1(IStrategy):
         if current_profit >= self.sell_target_profit.value:
             return "take_profit"
 
-        # 回到布林带中轨：均值回归完成，平仓
+        # 回到目标带（中轨 / 对侧轨道）：均值回归完成，平仓
         bb_period = self.sell_bb_period.value
         bb_std = self.sell_bb_std.value
-        bb_middle = ta.BBANDS(
-            dataframe, timeperiod=bb_period, nbdevup=bb_std, nbdevdn=bb_std
-        )["middleband"]
+        bb = ta.BBANDS(dataframe, timeperiod=bb_period, nbdevup=bb_std, nbdevdn=bb_std)
+        target = self.sell_exit_target.value
 
         if trade.is_short:
-            if last_candle["close"] <= bb_middle.iloc[-1]:
-                return "mean_revert_to_mid"
+            level = (
+                bb["lowerband"].iloc[-1]
+                if target == "opposite"
+                else bb["middleband"].iloc[-1]
+            )
+            if last_candle["close"] <= level:
+                return f"revert_to_{target}"
         else:
-            if last_candle["close"] >= bb_middle.iloc[-1]:
-                return "mean_revert_to_mid"
+            level = (
+                bb["upperband"].iloc[-1]
+                if target == "opposite"
+                else bb["middleband"].iloc[-1]
+            )
+            if last_candle["close"] >= level:
+                return f"revert_to_{target}"
 
         return None

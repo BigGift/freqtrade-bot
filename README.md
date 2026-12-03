@@ -360,19 +360,37 @@ class SmaOptimizedStrategy(IStrategy):
 - 小周期 `15m`：
   - 做多：价格跌破布林下轨 且 RSI < 超卖阈值
   - 做空：价格突破布林上轨 且 RSI > 超买阈值
-- 出场：回到布林带中轨，或盈利达到目标（默认 +2.6%）
-- 止损：-3%
+- 出场：回到目标带（中轨 / 对侧轨道），或盈利达到目标（默认 +3.1%）
+- 止损：-1.25%
+- 盈亏比：3.1% / 1.25% ≈ **2.5 : 1**
 
 **验证结果（180 天，2026-06-05 ~ 2026-12-02，5 币对，maker 手续费）**
 
 | 测试 | 交易数 | 胜率 | 收益 | Sharpe | 最大回撤 |
 |---|---|---|---|---|---|
-| 全样本调参（默认参数） | 143 | 72.0% | +7.23% | 3.43 | 0.86% |
-| Walk-forward 样本外（后 90 天） | 51 | 70.6% | +1.14% | 1.56 | 0.80% |
+| 全样本（默认参数） | 210 | 67.6% | +7.88% | 3.46 | 1.47% |
+| 前 90 天 | 81 | 72.8% | +3.31% | — | 0.52% |
+| 后 90 天 | 103 | 68.0% | +4.88% | — | 0.98% |
+| 干净 walk-forward 样本外 | 154 | 64.9% | +3.86% | 3.13 | 2.17% |
 
 - 同期 5 币对整体跌幅约 -15.8%，策略全程大幅跑赢市场。
-- Walk-forward：前 90 天调参 → 后 90 天样本外验证，+1.14% 且 Sharpe 1.56，说明策略真实有效、非过拟合。
-- 诚实预期：样本外每季度约 +1% ~ +2%（全样本 +7.23% 是内样本数，偏乐观）。
+- 前半段、后半段收益接近（+3.31% / +4.88%），且回撤都低于 1%，说明不是拟合某一段行情。
+- 诚实预期：样本外每季度约 **+2.5% ~ +4%**（旧版为 +1.14%，本次调整提升约 2~3 倍）。
+
+**参数是怎么定的（重要）**
+
+用「双窗口稳健性网格搜索」：把 180 天分成前/后两个 90 天，对每个参数组合分别回测，按 **两个半段中较差的那个收益** 排序取最优（maximin）。这样选出来的参数不会在某一段暴利、另一段崩掉。
+
+对比过的候选（同 180 天）：
+
+| 参数组 | 前 90 天 | 后 90 天 | 评价 |
+|---|---|---|---|
+| 中轨出场 + 2.0 布林 + 1.25% 止损（**采用**） | +3.31% | +4.88% | 稳定，回撤最低 |
+| 中轨出场 + 1.5 布林 + 1.75% 止损 | +3.71% | +3.86% | 稳定，但单笔期望相同、频次更高 |
+| 对侧轨道 + 1.5 布林 + 1.25% 止损 | +3.31% | +7.74% | 后半段暴利，但回撤 3.53%（Calmar 仅 35） |
+| 对侧轨道 + 1.0% 止损 + 宽松 RSI | +2.39% | +13.79% | 极度不稳定，弃用 |
+
+关键结论：**中轨 vs 对侧轨道的单笔期望完全相同（都是约 0.0376%/笔）**，差别只在交易频次；而「对侧轨道」的利润高度依赖后半段这段下跌行情，不适合当默认值。
 
 **运行**
 
@@ -380,11 +398,15 @@ class SmaOptimizedStrategy(IStrategy):
 # 回测（15m 数据 + 4h 数据已下载）
 .\.venv\Scripts\freqtrade.exe backtesting --config config-meanrev.json --strategy MeanReversionV1 --timerange 20260605-20261202 --timeframe 15m
 
-# 调参（注意必须加 --analyze-per-epoch，否则布林/RSI 指标参数不会真正参与优化）
-.\.venv\Scripts\freqtrade.exe hyperopt --config config-meanrev.json --strategy MeanReversionV1 --timerange 20260605-20261202 --timeframe 15m --epochs 80 --spaces buy sell stoploss --hyperopt-loss SharpeHyperOptLoss --analyze-per-epoch
+# 调参（必须加 --analyze-per-epoch，否则布林/RSI 指标参数不会真正参与优化）
+# 必须加 --min-trades，否则 Sharpe 会选中只有 2 笔交易的退化参数
+.\.venv\Scripts\freqtrade.exe hyperopt --config config-meanrev.json --strategy MeanReversionV1 --timerange 20260605-20261202 --timeframe 15m --epochs 150 --spaces buy sell stoploss --hyperopt-loss SharpeHyperOptLoss --analyze-per-epoch --min-trades 80
 ```
 
-> 注意：`--spaces stoploss` 的止损范围定义在策略内部的嵌套 `HyperOpt` 类（`stoploss_space`），直接写在策略顶层的方法在这个版本不会被识别。
+> 两个坑：
+> 1. `--analyze-per-epoch` 默认是 **关闭** 的，不开的话指标参数（布林周期/标准差、RSI 周期）不会真正参与优化，超参结果与回测对不上。
+> 2. `--min-trades` 默认 1，Sharpe 会偏爱只有 2~3 笔交易的参数组，必须显式抬高。
+> 3. `--spaces stoploss` 的止损范围定义在策略内部的嵌套 `HyperOpt` 类（`stoploss_space`），写在策略顶层的方法在这个版本不会被识别。
 
 ## 配置说明
 

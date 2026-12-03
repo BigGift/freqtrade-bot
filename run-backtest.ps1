@@ -10,6 +10,9 @@
     # 黄金：用黄金配置 + 黄金策略，并额外生成 K线图
     .\run-backtest.ps1 -Config config-gold.json -Strategy GoldStrategy -Candles 20261101-20261120
 
+    # 均值回归策略（5 币对，15m）：注意要用 -Timerange 控制回测区间
+    .\run-backtest.ps1 -Config config-meanrev.json -Strategy MeanReversionV1 -Timerange 20260605-20261202
+
     # 生成后自动用浏览器打开图表
     .\run-backtest.ps1 -Strategy SmaOptimizedStrategy -Open
 #>
@@ -36,6 +39,9 @@ if (-not $Pairs) {
 }
 
 Write-Host "`n===== [1/3] 回测: $Strategy ($Config) =====" -ForegroundColor Cyan
+if (-not $Timerange -and $Candles) {
+    Write-Host "[提示] 未指定 -Timerange，回测将使用全部历史数据；-Candles 只影响第 3 步 K 线图的范围。" -ForegroundColor Yellow
+}
 if ($Timerange) {
     & $ft backtesting --config $Config --strategy $Strategy --timerange $Timerange 2>&1 | Out-Host
 } else {
